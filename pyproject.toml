@@ -1,60 +1,39 @@
 [build-system]
 requires = ["setuptools>=68", "wheel"]
-build-backend = "setuptools.backends.legacy:build"
+build-backend = "setuptools.build_meta"
 
 [project]
-name = "salary-simple-linear-regression"
-version = "2.0.0"
-description = "Production-grade Simple Linear Regression engine for salary prediction with full statistical inference"
+name = "salarygrade"
+version = "1.0.0"
+description = "SVR vs decision tree vs random forest on a 12-row pay scale, evaluated with nested LOO and jackknife+ intervals"
 readme = "README.md"
 license = { file = "LICENSE" }
-authors = [{ name = "Aranya2801", email = "aranya2801@users.noreply.github.com" }]
-keywords = [
-  "machine-learning", "regression", "statistics", "salary",
-  "data-science", "linear-regression", "ols", "inference",
-]
-classifiers = [
-  "Development Status :: 5 - Production/Stable",
-  "Intended Audience :: Science/Research",
-  "Intended Audience :: Education",
-  "License :: OSI Approved :: MIT License",
-  "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.9",
-  "Programming Language :: Python :: 3.10",
-  "Programming Language :: Python :: 3.11",
-  "Programming Language :: Python :: 3.12",
-  "Topic :: Scientific/Engineering :: Information Analysis",
-  "Topic :: Scientific/Engineering :: Visualization",
-]
-requires-python = ">=3.9"
+authors = [{ name = "Aranya Ghosh" }]
+requires-python = ">=3.10"
 dependencies = [
-  "numpy>=1.24.0",
-  "pandas>=2.0.0",
-  "scipy>=1.10.0",
-  "scikit-learn>=1.3.0",
-  "matplotlib>=3.7.0",
-  "seaborn>=0.12.0",
-  "statsmodels>=0.14.0",
-  "openpyxl>=3.1.0",
+  "numpy>=1.24",
+  "pandas>=2.0",
+  "scikit-learn>=1.3",
+  "matplotlib>=3.7",
+  "openpyxl>=3.1",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-cov", "black", "isort", "flake8", "bandit"]
-notebook = ["jupyterlab", "ipykernel", "ipywidgets", "plotly"]
+dev = ["pytest>=7.4", "ruff"]
 
 [project.urls]
-Homepage    = "https://github.com/Aranya2801/Salary-Simple-Linear-Regression"
-Repository  = "https://github.com/Aranya2801/Salary-Simple-Linear-Regression"
-Issues      = "https://github.com/Aranya2801/Salary-Simple-Linear-Regression/issues"
+Repository = "https://github.com/Aranya2801/Salary-Grade-SVR-DT-RF"
 
-[tool.black]
-line-length = 100
-target-version = ["py39", "py310", "py311"]
-
-[tool.isort]
-profile = "black"
-line_length = 100
+[tool.setuptools]
+packages = ["salarygrade"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-v --tb=short"
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E402"]  # sys.path / matplotlib.use() have to run before some imports

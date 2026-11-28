@@ -1,45 +1,13 @@
-# Contributing to Salary Simple Linear Regression
+# Contributing
 
-Thank you for considering contributing! This project follows research-grade code standards.
-
-## Development Setup
+Issues and PRs are welcome. Before opening a PR:
 
 ```bash
-git clone https://github.com/Aranya2801/Salary-Simple-Linear-Regression.git
-cd Salary-Simple-Linear-Regression
-python -m venv .venv
-source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements.txt ruff
+ruff check salarygrade experiments tests
+pytest -q
 ```
 
-## Running Tests
-
-```bash
-python -m pytest tests/ -v --cov=src --cov-report=term-missing
-```
-
-All 59 tests must pass before opening a PR.
-
-## Code Style
-
-```bash
-black src/ notebooks/ app/ --line-length 100
-isort src/ notebooks/ app/
-flake8 src/ --max-line-length=100
-```
-
-## Pull Request Process
-
-1. Fork → branch (`git checkout -b feature/your-feature`)
-2. Write tests for new functionality
-3. Ensure all 59 + new tests pass
-4. Format with black + isort
-5. Update `README.md` if API changes
-6. Open PR with clear description
-
-## Reporting Issues
-
-Use GitHub Issues. Include:
-- Python version and OS
-- Minimal reproducible example
-- Full traceback
+If a change affects results, rerun `python experiments/run_experiments.py`
+and commit the updated files in `results/` with it, so the README and the
+numbers stay in sync.
