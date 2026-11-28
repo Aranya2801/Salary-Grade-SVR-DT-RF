@@ -1,523 +1,193 @@
-<div align="center">
+# Salary vs Grade: SVR, Decision Tree and Random Forest on a 12-row pay scale
 
-<img src="https://readme-typing-svg.demolab.com?font=Fira+Code&size=28&duration=3000&pause=500&color=2563EB&center=true&vCenter=true&multiline=true&width=750&height=100&lines=Salary+Grade+Predictor;SVR+%7C+Decision+Tree+%7C+Random+Forest" alt="Typing SVG" />
+[![tests](https://github.com/Aranya2801/Salary-Grade-SVR-DT-RF/actions/workflows/ci.yml/badge.svg)](https://github.com/Aranya2801/Salary-Grade-SVR-DT-RF/actions/workflows/ci.yml)
 
-<br/>
+This started as the usual "fit SVR / decision tree / random forest to position-salary data" exercise. When I went back to it I realised the interesting question isn't which model wins, it's how you evaluate *anything* honestly when you have 12 data points and the target grows 235x from the first row to the last.
 
-[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
-[![scikit-learn](https://img.shields.io/badge/scikit--learn-1.3+-F7931E?style=for-the-badge&logo=scikit-learn&logoColor=white)](https://scikit-learn.org)
-[![Streamlit](https://img.shields.io/badge/Streamlit-App-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white)](https://streamlit.io)
-[![License: MIT](https://img.shields.io/badge/License-MIT-10B981?style=for-the-badge)](LICENSE)
-[![CI](https://img.shields.io/github/actions/workflow/status/Aranya2801/Salary-Grade-SVR-DT-RF/ci.yml?style=for-the-badge&label=CI&logo=github-actions)](https://github.com/Aranya2801/Salary-Grade-SVR-DT-RF/actions)
-[![Dataset](https://img.shields.io/badge/Dataset-12%2C000%20rows-8B5CF6?style=for-the-badge&logo=databricks)](data/salary_dataset.csv)
+So this repo is now a small study of that. Short version of what I found:
 
-<br/>
+1. **The target scale matters more than the model.** Moving from raw salary to `log(salary)` takes SVR's nested-LOO RMSLE from 2.84 to 0.22 and a plain linear fit from 5.16 to 0.11. The trees barely notice the change either way.
+2. **A one-parameter log-linear model beats all three ML models** (LOO RMSLE 0.113, median error 4.3%). Salary here grows about 56% per grade, so the curve is almost a straight line in log space.
+3. **Trees can't extrapolate, and pay scales are an extrapolation problem.** When asked to price the next grade up, the decision tree and random forest under-predicted in every single case, by a factor of 1.7x to 2.1x.
+4. **The default `SVR()` predicts a flat line** at ~$200k for every grade. That was the bug in the first version of this repo (see below).
+5. With jackknife+ you can put an honest interval on a prediction even with n=12. For the grade that's missing from the data (grade 11), the log-linear model gives an 80% interval of **$1.18M to $1.66M**.
 
-> **Production-grade ML pipeline** predicting employee salary grades (G1–G7) using  
-> Support Vector Regression, Decision Tree, and Random Forest — complete with  
-> a Streamlit web app, SHAP explainability, and CI/CD automation.
-
-<br/>
-
-[🚀 Quick Start](#-quick-start) · [📊 Dataset](#-dataset) · [🤖 Models](#-models) · [📈 Results](#-results) · [🌐 Web App](#-web-app) · [🏗️ Architecture](#️-project-architecture)
-
-</div>
+All numbers in this README come from `python experiments/run_experiments.py` and are saved under [`results/`](results/).
 
 ---
 
-## 📌 Table of Contents
+## The data
 
-1. [Project Overview](#-project-overview)
-2. [Quick Start](#-quick-start)
-3. [Dataset](#-dataset)
-4. [Feature Engineering](#-feature-engineering)
-5. [Models & Methodology](#-models--methodology)
-6. [Results & Evaluation](#-results--evaluation)
-7. [Visualizations](#-visualizations)
-8. [Web App (Daily Usage)](#-web-app-daily-usage)
-9. [Project Architecture](#️-project-architecture)
-10. [CI/CD Pipeline](#-cicd-pipeline)
-11. [Daily Usage Guide](#-daily-usage-guide)
-12. [Contributing](#-contributing)
-13. [License](#-license)
+[`data/salary_grades.csv`](data/salary_grades.csv) (exported from the original [Excel file](data/raw/Salary_Grade_SVR_DT_RF.xlsx); its three sheets are identical copies).
 
----
+| grade | position | salary |
+|---:|---|---:|
+| 1 | New Associate | 17,000 |
+| 2 | Associate | 27,000 |
+| 3 | Analyst | 40,000 |
+| 4 | Senior Analyst | 65,000 |
+| 5 | Team Lead | 100,000 |
+| 6 | Associate Manager | 150,000 |
+| 7 | Manager | 250,000 |
+| 8 | Senior Manager | 400,000 |
+| 9 | Leadership | 650,000 |
+| 10 | Senior Leadership | 1,000,000 |
+| 12 | Global Leadership | 1,800,000 |
+| 13 | Executive Leadership | 4,000,000 |
 
-## 🎯 Project Overview
+Two things to notice:
 
-This project builds a **multi-model salary classification system** designed for HR professionals, data scientists, and compensation analysts. Given an employee's profile (education, experience, department, location, performance, etc.), the system predicts which **salary grade band** (G1–G7) the employee falls into — enabling fair, data-driven compensation decisions.
+- **There is no grade 11.** That gives a natural interpolation test with no ground truth, which is a nice stress test for uncertainty estimates.
+- Step-to-step growth is fairly steady (48-67% per grade) up to grade 10, slows to about 34% per grade across the 10 -> 12 gap, then jumps 122% from 12 to 13. That last point is the hardest one for every model.
 
-### 🌟 Why This Project Stands Out
+## Setup
 
-| Feature | Description |
-|---------|-------------|
-| 🔬 **3 ML Algorithms** | SVR (regression→grade), Decision Tree, Random Forest |
-| 🧬 **26 Raw + 7 Engineered Features** | Rich HR feature set with domain-aware FE |
-| 🎯 **7-Class Grade System** | G1 (Entry) → G7 (Executive) |
-| 📊 **11 Visualization Charts** | EDA, confusion matrices, SHAP, feature importance |
-| 🌐 **Streamlit Dashboard** | 4-tab interactive app for daily HR use |
-| ⚙️ **CI/CD Ready** | GitHub Actions with multi-Python matrix testing |
-| 🔄 **Batch Prediction** | Upload CSV → instant predictions + download |
-| 🧪 **Full Test Suite** | 15+ pytest unit tests |
-
----
-
-## 🚀 Quick Start
-
-### 1. Clone the Repository
 ```bash
 git clone https://github.com/Aranya2801/Salary-Grade-SVR-DT-RF.git
 cd Salary-Grade-SVR-DT-RF
-```
-
-### 2. Install Dependencies
-```bash
 pip install -r requirements.txt
+
+pytest -q                                   # 32 tests, ~2s
+python experiments/run_experiments.py       # all tables + figures, ~2-3 min on a laptop
+python -m salarygrade.predict 11 14 --interval 0.8
 ```
 
-### 3. Generate Dataset + Train All Models + Create Reports
-```bash
-python run_all.py
+```
+grade 11:      1,463,503   [1,183,389 - 1,662,468]
+grade 14:      5,570,196   [4,480,013 - 6,204,594]
 ```
 
-### 4. Launch the Web App
-```bash
-streamlit run app.py
-```
+## How things are evaluated
 
-### 5. Quick Inference (Python API)
-```python
-from src.predict import SalaryGradePredictor
+With 12 rows a train/test split leaves 2-3 test points, which tells you almost nothing (the first version of this repo did exactly that). Instead:
 
-predictor = SalaryGradePredictor(model_name='RandomForest')
+- **Leave-one-out (LOO)** for every reported error.
+- **Nested LOO** when a model has hyperparameters: for each held-out row, the grid search runs its own inner LOO on the remaining 11 rows. Without the nesting, the SVR number below would be 0.148 instead of 0.223, which is just the tuning leaking into the score.
+- **RMSLE** (root mean squared error of log salary) as the main metric. Plain RMSE in dollars is dominated by the $4M row and basically ranks models by how well they guess one point. I still report it.
+- **Forward chaining** for extrapolation: train on the lowest k grades, predict grade k+1, for k = 6..11.
+- **Jackknife+** ([Barber et al., 2021](https://arxiv.org/abs/1905.02928)) for prediction intervals, built in log space so the intervals are multiplicative.
 
-result = predictor.predict({
-    'age': 34,
-    'years_experience': 10,
-    'department': 'Data Science',
-    'education_level': "Master's",
-    'job_title': 'Senior Analyst',
-    'industry': 'Technology',
-    'location': 'San Francisco',
-    'employment_type': 'Full-Time',
-    'gender': 'Female',
-    'performance_rating': 'Exceeds Expectations',
-    'num_certifications': 4,
-    'num_promotions': 2,
-    'num_projects_completed': 18,
-    'team_size': 8,
-    'remote_work_percentage': 60.0,
-    'overtime_hours_monthly': 10,
-    'training_hours_annual': 80,
-    'satisfaction_score': 4.2,
-    'company_size': 'Enterprise(5000+)',
-    'stock_options': 1,
-    'has_bonus': 1,
-    'languages_known': 3,
-    'publication_count': 5,
-    'linkedin_connections': 1200,
-    'annual_salary': 0,
-})
+Models live in [`salarygrade/models.py`](salarygrade/models.py). Each one can be trained on raw or log salary through a `TransformedTargetRegressor`, so the comparison is like for like. SVR always gets a `StandardScaler` on the grade, and on the target too when training on raw salary.
 
-print(result)
-# {'grade': 'G3', 'label': 'Mid-Level', 'salary_range': '$65K–$90K', 'model_used': 'RandomForest'}
-```
+## Results
 
----
+### 1. Leave-one-out error
 
-## 📊 Dataset
+![Nested LOO RMSLE by model and target](results/figures/loo_rmsle.png)
 
-### Overview
+| model | target | tuning | RMSLE | median abs % error | max abs % error | RMSE ($) |
+|---|---|---|---:|---:|---:|---:|
+| linear | raw | - | 5.156 | 202.1% | 5471% | 919,280 |
+| **log-linear** | **log** | - | **0.113** | 4.3% | **38%** | **268,165** |
+| SVR, no scaling | raw | default | 1.879 | 94.0% | 1371% | 1,251,825 |
+| SVR | raw | nested | 2.842 | 25.5% | 238% | 628,090 |
+| SVR | log | nested | 0.223 | **3.7%** | 49% | 604,414 |
+| decision tree | raw | nested | 0.528 | 38.0% | 122% | 908,397 |
+| decision tree | log | nested | 0.546 | 38.0% | 122% | 908,416 |
+| random forest | raw | nested | 0.416 | 14.9% | 117% | 805,105 |
+| random forest | log | nested | 0.432 | 25.2% | 97% | 775,346 |
 
-| Property | Value |
-|----------|-------|
-| **Rows** | 12,000 employees |
-| **Columns** | 26 (25 features + 1 target) |
-| **Target** | `salary_grade` (G1–G7) |
-| **Format** | CSV |
-| **File** | `data/salary_dataset.csv` |
+Full table incl. untuned variants: [`results/loo_benchmark.md`](results/loo_benchmark.md).
 
-### Grade Distribution
+A few notes:
 
-| Grade | Level | Salary Range | Count | % |
-|-------|-------|-------------|-------|---|
-| G1 | Entry Level | $20K – $45K | 2,400 | 20% |
-| G2 | Junior | $45K – $65K | 2,400 | 20% |
-| G3 | Mid-Level | $65K – $90K | 2,400 | 20% |
-| G4 | Senior | $90K – $130K | 2,400 | 20% |
-| G5 | Lead / Principal | $130K – $175K | 1,200 | 10% |
-| G6 | Director | $175K – $250K | 600 | 5% |
-| G7 | Executive / VP+ | $250K+ | 600 | 5% |
+- Tuned SVR on log salary actually has the lowest *median* error (3.7%), so on a typical interior grade it's as good as the log-linear fit. It loses on the end points, where an RBF kernel has nothing to lean on.
+- The log transform barely matters for the trees. That makes sense: a tree prediction is an average of training targets, and averaging in log space vs dollar space only changes things inside a leaf.
+- Tuning didn't help the trees. The inner searches picked either an unrestricted tree or `max_depth=4`, which with 11 training points comes to roughly the same thing: something close to a lookup table.
+- Raw-target SVR got *worse* with nested tuning (0.90 -> 2.84). The inner grid search, scored in log space, kept picking settings that fit the big salaries well but predicted -$23k for grade 1 and $77k for grade 2 (true: $17k and $27k). At the bottom of the scale a few tens of thousands of dollars is a huge relative error.
 
-### Feature Catalog (26 Columns)
+### 2. What the fitted curves look like
 
-<details>
-<summary>📋 Click to expand full feature list</summary>
+![Fitted curves, raw vs log target](results/figures/fitted_curves.png)
 
-| # | Feature | Type | Description |
-|---|---------|------|-------------|
-| 1 | `age` | Numeric | Employee age (22–65) |
-| 2 | `years_experience` | Numeric | Total work experience |
-| 3 | `department` | Categorical | Engineering, Data Science, Marketing, Finance, HR, Ops, Sales, Legal, Product, Research |
-| 4 | `education_level` | Categorical | High School → PhD / MBA |
-| 5 | `job_title` | Categorical | Intern → C-Suite |
-| 6 | `industry` | Categorical | Technology, Healthcare, Finance, etc. |
-| 7 | `location` | Categorical | 10 major US cities |
-| 8 | `employment_type` | Categorical | Full-Time, Part-Time, Contract, Remote |
-| 9 | `gender` | Categorical | Male, Female, Non-Binary |
-| 10 | `performance_rating` | Categorical | 5-tier rating scale |
-| 11 | `num_certifications` | Numeric | Professional certifications (0–15) |
-| 12 | `num_promotions` | Numeric | Career promotions (0–10) |
-| 13 | `num_projects_completed` | Numeric | Completed projects (1–50) |
-| 14 | `team_size` | Numeric | Direct team members (1–100) |
-| 15 | `remote_work_percentage` | Numeric | % of remote work (0–100) |
-| 16 | `overtime_hours_monthly` | Numeric | Overtime hours per month (0–60) |
-| 17 | `training_hours_annual` | Numeric | Annual training hours (0–300) |
-| 18 | `satisfaction_score` | Numeric | Employee satisfaction 1.0–5.0 |
-| 19 | `company_size` | Categorical | Startup → Enterprise |
-| 20 | `stock_options` | Binary | Has stock options (0/1) |
-| 21 | `has_bonus` | Binary | Eligible for bonus (0/1) |
-| 22 | `languages_known` | Numeric | Programming/spoken languages (1–8) |
-| 23 | `publication_count` | Numeric | Research publications (0–30) |
-| 24 | `linkedin_connections` | Numeric | LinkedIn connections (50–30,000) |
-| 25 | `annual_salary` | Numeric | Annual salary in USD |
-| 26 | `salary_grade` | **Target** | G1 – G7 |
+Left: trained on raw salary. The straight line goes negative below grade ~4 (clipped at $1k on the log axis), and the grey dashed line is the default `SVR()` sitting at $200k. Right: trained on log salary, where the log-linear model is a straight line through almost every point. The step shapes of the tree and forest are visible in both, and so is the flat-line behaviour past grade 13.
 
-</details>
+### 3. Extrapolating to the next grade
 
-### Salary Generation Formula
+![Forward chaining error](results/figures/extrapolation.png)
 
-The synthetic salary is computed with a realistic multi-factor formula:
+| model | target | mean abs log error | share under-predicted | typical miss |
+|---|---|---:|---:|---:|
+| log-linear | log | 0.114 | 83% | 1.12x |
+| SVR (nested) | log | 0.202 | 67% | 1.22x |
+| SVR (nested) | raw | 0.214 | 83% | 1.24x |
+| decision tree | log | 0.547 | 100% | 1.73x |
+| random forest | raw | 0.707 | 100% | 2.03x |
+| random forest | log | 0.753 | 100% | 2.12x |
 
-```
-salary = BASE × exp_factor × edu_factor × dept_premium
-               × location_premium × title_premium × company_premium
-               × performance_factor × cert_bonus + noise
-```
+"Typical miss" is `exp(mean |log error|)`, i.e. off by about that factor. The tree models can only ever return a salary they've already seen, so the next grade up is always under-priced. If someone actually wanted to use a model like this to set a band for a new senior role, the trees would be the worst choice even though they look fine in-sample.
 
-This ensures grade labels reflect real-world compensation logic rather than random assignment.
+Every model misses grade 13 on the low side, because the 12 -> 13 jump is roughly double the usual rate. Nothing trained on grades 1-12 can see that coming.
 
----
+### 4. The missing grade (11)
 
-## 🧬 Feature Engineering
+There's no true value, but the [geometric midpoint](https://en.wikipedia.org/wiki/Geometric_mean) of grades 10 and 12 ($1.34M) is a sensible reference for a scale that grows multiplicatively.
 
-7 domain-informed features are derived before training:
+| model | target | grade 11 | vs midpoint | grade 14 | grade 14 / grade 13 |
+|---|---|---:|---:|---:|---:|
+| log-linear | log | 1,463,503 | +9.1% | 5,570,196 | 1.39 |
+| SVR | log | 1,407,082 | +4.9% | 5,039,252 | 1.26 |
+| decision tree | log | 1,000,000 | -25.5% | 4,000,000 | 1.00 |
+| random forest | log | 1,155,447 | -13.9% | 3,061,710 | 0.77 |
 
-| Engineered Feature | Formula | Intuition |
-|-------------------|---------|-----------|
-| `exp_per_age` | `experience / (age + 1)` | Career progression speed |
-| `cert_per_year` | `certifications / (exp + 1)` | Continuous learning rate |
-| `projects_per_year` | `projects / (exp + 1)` | Delivery velocity |
-| `promo_rate` | `promotions / (exp + 1)` | Career advancement rate |
-| `productivity_index` | `projects × satisfaction / (overtime + 1)` | Efficient productivity |
-| `network_strength` | `log1p(linkedin_connections)` | Professional network (log-scaled) |
-| `training_intensity` | `training_hours / (exp + 1)` | Upskilling investment |
+The random forest predicts that grade 14 pays *less* than grade 13. Bootstrap samples that leave out the top row can't reach $4M, so averaging over trees pulls the top end down.
 
----
+### 5. SVR hyperparameters
 
-## 🤖 Models & Methodology
+![SVR sensitivity](results/figures/svr_sensitivity.png)
 
-### Architecture Overview
+LOO RMSLE over C and gamma (epsilon = 0.05, log target). The best region is large C and small gamma, which is a very wide RBF kernel, i.e. an almost linear function of grade in log space. In other words SVR does best when it's allowed to turn into the log-linear model. The best cell (0.148) is optimistic since it was picked by looking at the same LOO scores; 0.223 from the nested run is the number to trust.
+
+**About the default SVR.** Fitting `SVR()` directly on (grade, salary) gives predictions between $199,996 and $200,004 for every grade. Salaries are in the hundreds of thousands, so with `C=1` the penalty for missing a point is tiny compared to the cost of a non-flat function, and the model settles on a constant near the median. Scaling X and y (or modelling log salary) fixes it. There's a regression test for this in [`tests/`](tests/test_salarygrade.py).
+
+### 6. Prediction intervals
+
+![Jackknife+ intervals](results/figures/intervals.png)
+
+To check the intervals I held out each row in turn, built a jackknife+ interval from the other 11, and counted how often the held-out salary landed inside.
+
+| model | nominal | LOO coverage | median width (hi / lo) | grade 11 interval |
+|---|---|---:|---:|---|
+| log-linear | 80% | 0.833 | 1.41 | 1,183,389 - 1,662,468 |
+| log-linear | 90% | 0.917 | 1.90 | 1,140,957 - 2,166,841 |
+| SVR | 80% | 0.833 | 3.38 | 722,025 - 3,207,090 |
+| SVR | 90% | 0.917 | 8.84 | 514,409 - 4,568,985 |
+| random forest | 80% | 0.833 | 4.44 | 582,267 - 2,413,507 |
+| random forest | 90% | 0.917 | 8.19 | 411,446 - 3,171,227 |
+
+Coverage is at or above nominal for all three (with 12 points it can only move in steps of 1/12, so I wouldn't read much into the exact values). The useful comparison is width: the log-linear intervals are 2-3x tighter than SVR's and RF's for the same coverage. SVR's band also blows up past grade 13, which is honest: it really doesn't know what happens there.
+
+## Limitations
+
+- **12 rows.** Every conclusion here is about this pay scale. Results on a different company's bands could look different, especially if growth isn't close to geometric.
+- **Grade is the only feature.** That's what makes a log-linear model so hard to beat. With real HR data (experience, location, function) the trees would have more to work with.
+- **The top of the scale isn't geometric.** Grade 12 sits below the log-linear trend and grade 13 well above it. A piecewise or slightly convex model in log space would probably fit better, but with one point at the top I can't tell that apart from noise.
+- **LOO coverage on 12 points is coarse.** The jackknife+ guarantee is the real reason to trust those intervals, not my empirical check.
+
+## Repo layout
 
 ```
-Raw Data (26 cols)
-      │
-      ▼
-Feature Engineering (+7 cols = 33 total)
-      │
-      ▼
-Preprocessing (StandardScaler + OrdinalEncoder via ColumnTransformer)
-      │
-    ┌─┴──────────────────┐
-    ▼                    ▼                    ▼
-  SVR                Decision Tree        Random Forest
-(Regression          (Classification      (Classification
- → salary            max_depth=12,        n_estimators=300,
- → grade mapping)    balanced)            balanced)
-    │                    │                    │
-    └────────────────────┴────────────────────┘
-                         │
-                    Evaluation
-              (Accuracy, F1, CV, RMSE, R²)
+data/
+  salary_grades.csv          cleaned data
+  raw/Salary_Grade_SVR_DT_RF.xlsx   original sheet
+salarygrade/
+  data.py                    loading + small helpers
+  models.py                  model definitions and tuning grids
+  evaluation.py              metrics, (nested) LOO, forward chaining, jackknife+
+  plots.py                   figures
+  predict.py                 command-line predictions
+experiments/
+  run_experiments.py         reproduces everything in results/
+results/                     tables (.csv/.md) and figures/
+tests/                       pytest suite
 ```
 
-### Model Details
+## References
 
-#### 1. 🔷 Support Vector Regressor (SVR)
-- **Kernel**: RBF (Radial Basis Function)  
-- **C**: 10 (regularization strength)  
-- **γ**: scale  
-- **Strategy**: Predict continuous salary → map to grade via percentile thresholds  
-- **Best for**: When salary value itself is needed, not just the grade
+- R. F. Barber, E. J. Candès, A. Ramdas, R. J. Tibshirani. *Predictive inference with the jackknife+*. Annals of Statistics, 2021.
+- G. C. Cawley, N. L. C. Talbot. *On over-fitting in model selection and subsequent selection bias in performance evaluation*. JMLR, 2010. (why the tuning is nested)
+- A. J. Smola, B. Schölkopf. *A tutorial on support vector regression*. Statistics and Computing, 2004.
 
-#### 2. 🌳 Decision Tree Classifier
-- **Max Depth**: 12  
-- **Min Samples Split**: 20  
-- **Class Weight**: Balanced (handles G5/G6/G7 rarity)  
-- **Best for**: Explainability and fast inference
+## License
 
-#### 3. 🌲 Random Forest Classifier
-- **Estimators**: 300 trees  
-- **Max Depth**: 15  
-- **Class Weight**: Balanced  
-- **n_jobs**: -1 (parallel)  
-- **Best for**: Highest accuracy + feature importance analysis
-
-### Preprocessing Pipeline
-
-```python
-ColumnTransformer([
-    ('num', StandardScaler(),   NUMERIC_FEATURES),   # 22 numeric cols
-    ('cat', OrdinalEncoder(),   CATEGORICAL_FEATURES) # 9 categorical cols
-])
-```
-
----
-
-## 📈 Results & Evaluation
-
-### Model Performance Summary
-
-| Model | Accuracy | F1 (Weighted) | CV Accuracy | Train Time |
-|-------|----------|---------------|-------------|------------|
-| **Decision Tree** | **0.6408** | **0.6422** | 0.6388 ± 0.0069 | 0.8s |
-| Random Forest | 0.5796 | 0.5716 | 0.5780 ± 0.0094 | 28.4s |
-| SVR | 0.2000 | 0.0667 | — | 6.3s |
-
-> 📌 **Decision Tree** achieves the best F1 score on this 7-class problem.  
-> SVR's lower grade-accuracy is expected — it optimizes for continuous salary,  
-> not discrete grade boundaries.
-
-### Cross-Validation (5-Fold Stratified)
-
-```
-Decision Tree   CV Mean: 0.6388  ±  0.0069   ← Most stable
-Random Forest   CV Mean: 0.5780  ±  0.0094
-```
-
-### SVR Regression Metrics
-
-| Metric | Value |
-|--------|-------|
-| R² Score | -0.073 |
-| RMSE | $102,424 |
-| MAE | ~$78,000 |
-
-> SVR's regression captures broad salary trends but the large RMSE reflects high salary variance in the dataset (ranges from $20K to $500K).
-
----
-
-## 📸 Visualizations
-
-> All charts generated automatically in `reports/` by running `run_all.py`
-
-| Chart | Description |
-|-------|-------------|
-| `grade_distribution.png` | Bar + Pie chart of G1–G7 counts |
-| `salary_by_grade.png` | Violin + Box plots of salary distributions |
-| `correlation_heatmap.png` | Feature correlation matrix (Pearson) |
-| `dept_grade_heatmap.png` | Department × Grade cross-tabulation |
-| `model_comparison.png` | Accuracy + F1 grouped bar chart |
-| `training_dashboard.png` | 3-panel: metrics, train time, CV scores |
-| `cm_svr.png` | SVR confusion matrix (%) |
-| `cm_decisiontree.png` | DT confusion matrix (%) |
-| `cm_randomforest.png` | RF confusion matrix (%) |
-| `feature_importance.png` | Top-20 RF feature importances |
-| `salary_vs_experience.png` | Scatter: experience vs salary, colored by grade |
-
----
-
-## 🌐 Web App (Daily Usage)
-
-Launch the interactive Streamlit dashboard:
-
-```bash
-streamlit run app.py
-```
-
-### App Tabs
-
-| Tab | Features |
-|-----|----------|
-| 🔮 **Predict** | Full employee form → instant grade prediction + probability bar chart |
-| 📊 **Analytics** | Live EDA: distribution charts, scatter plots, salary funnels |
-| 🏆 **Model Performance** | Radar chart, metric cards, saved report images |
-| 📂 **Batch Predict** | Upload CSV → predict all → download results |
-
-### Model Selection
-
-Switch between models from the sidebar:
-- **RandomForest** — Best accuracy, probability output
-- **DecisionTree** — Most explainable, fastest
-- **SVR** — Salary regression mode
-
----
-
-## 🏗️ Project Architecture
-
-```
-Salary-Grade-SVR-DT-RF/
-│
-├── 📂 data/
-│   ├── generate_dataset.py       # Synthetic dataset generator (12,000 rows)
-│   └── salary_dataset.csv        # Generated dataset (26 columns)
-│
-├── 📂 src/
-│   ├── pipeline.py               # Full ML pipeline (preprocess → train → evaluate)
-│   ├── visualize.py              # All chart generation (11 plots)
-│   └── predict.py                # Inference engine (single + batch)
-│
-├── 📂 models/                    # Saved model artifacts (generated)
-│   ├── svr_pipeline.pkl
-│   ├── dt_pipeline.pkl
-│   ├── rf_pipeline.pkl
-│   ├── label_encoder.pkl
-│   └── metadata.pkl
-│
-├── 📂 reports/                   # Auto-generated charts (generated)
-│   ├── grade_distribution.png
-│   ├── salary_by_grade.png
-│   ├── correlation_heatmap.png
-│   ├── dept_grade_heatmap.png
-│   ├── model_comparison.png
-│   ├── training_dashboard.png
-│   ├── cm_svr.png
-│   ├── cm_decisiontree.png
-│   ├── cm_randomforest.png
-│   ├── feature_importance.png
-│   ├── salary_vs_experience.png
-│   └── model_summary.json
-│
-├── 📂 tests/
-│   └── test_pipeline.py          # 15+ pytest unit tests
-│
-├── 📂 .github/
-│   └── workflows/
-│       └── ci.yml                # GitHub Actions CI (Python 3.10 + 3.11)
-│
-├── app.py                        # Streamlit web application
-├── run_all.py                    # Master script: dataset → train → visualize
-├── requirements.txt
-├── LICENSE                       # MIT License
-└── README.md
-```
-
----
-
-## ⚙️ CI/CD Pipeline
-
-GitHub Actions runs automatically on every push and pull request:
-
-```yaml
-Jobs: test (Python 3.10, 3.11)
-  ✅ Install dependencies
-  ✅ Generate dataset
-  ✅ Train all models
-  ✅ Run pytest test suite
-  ✅ Upload model artifacts
-  ✅ Upload report artifacts
-```
-
-[![CI Status](https://img.shields.io/github/actions/workflow/status/Aranya2801/Salary-Grade-SVR-DT-RF/ci.yml?style=flat-square&label=CI)](https://github.com/Aranya2801/Salary-Grade-SVR-DT-RF/actions)
-
----
-
-## 📅 Daily Usage Guide
-
-This project is designed for **daily HR operations**. Here's how to use it every day:
-
-### Scenario 1: Predict Grade for a New Hire
-
-```python
-from src.predict import SalaryGradePredictor
-
-p = SalaryGradePredictor('RandomForest')
-result = p.predict({your_employee_dict})
-# → {'grade': 'G4', 'label': 'Senior', 'salary_range': '$90K–$130K'}
-```
-
-### Scenario 2: Bulk Grade Review (Monthly HR Cycle)
-
-```bash
-# Prepare employee_list.csv with all required columns
-# Launch app → Batch Predict tab → Upload → Download results
-streamlit run app.py
-```
-
-### Scenario 3: What-if Analysis
-
-Use the **Predict tab** sliders to explore:
-- How much does adding a certification affect grade?
-- What grade jump comes from changing location (Austin → San Francisco)?
-- How does performance rating influence grade?
-
-### Scenario 4: Retrain on New Data
-
-```bash
-# Add rows to data/salary_dataset.csv or replace it entirely
-python run_all.py   # re-trains and re-generates everything
-```
-
-### Scenario 5: Run Tests After Changes
-
-```bash
-pytest tests/ -v
-```
-
----
-
-## 🧪 Running Tests
-
-```bash
-# All tests
-pytest tests/ -v
-
-# With coverage report
-pytest tests/ -v --cov=src --cov-report=term-missing
-
-# Specific test class
-pytest tests/test_pipeline.py::TestDataset -v
-```
-
----
-
-## 🤝 Contributing
-
-Contributions are welcome! To contribute:
-
-1. **Fork** this repository
-2. **Create** a feature branch: `git checkout -b feature/add-xgboost`
-3. **Commit** your changes: `git commit -m 'Add XGBoost model'`
-4. **Push**: `git push origin feature/add-xgboost`
-5. **Open** a Pull Request
-
-### Ideas for Extensions
-- [ ] Add XGBoost and LightGBM models
-- [ ] Add SHAP explainability plots
-- [ ] Add hyperparameter tuning (GridSearchCV / Optuna)
-- [ ] Add Dockerization (`Dockerfile`)
-- [ ] Add FastAPI REST endpoint
-- [ ] Add ONNX model export
-
----
-
-## 📄 License
-
-This project is licensed under the **MIT License** — see [LICENSE](LICENSE) for full details.
-
-```
-Copyright (c) 2025 Aranya2801
-```
-
----
-
-<div align="center">
-
-**Built with Python, scikit-learn, Streamlit and ❤️**
-
-⭐ Star this repo if you found it useful!
-
-[![GitHub stars](https://img.shields.io/github/stars/Aranya2801/Salary-Grade-SVR-DT-RF?style=social)](https://github.com/Aranya2801/Salary-Grade-SVR-DT-RF/stargazers)
-[![GitHub forks](https://img.shields.io/github/forks/Aranya2801/Salary-Grade-SVR-DT-RF?style=social)](https://github.com/Aranya2801/Salary-Grade-SVR-DT-RF/network/members)
-
-</div>
+MIT, see [LICENSE](LICENSE).

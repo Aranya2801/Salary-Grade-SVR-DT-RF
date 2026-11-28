@@ -1,33 +1,23 @@
 # Changelog
 
-All notable changes to this project are documented here.
-Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
+## 1.0.0 (2026-11)
 
----
+Rewrote the project around the data that's actually in the repo.
 
-## [2.0.0] — 2025
+- The old README described a 12,000-row synthetic dataset, a Streamlit app, a
+  `src/` package and a test suite that were never committed. Removed all of that.
+- `pyproject.toml`, `CONTRIBUTING.md` and the old changelog were copied from my
+  Salary-Simple-Linear-Regression repo and referred to that project. Replaced.
+- Fixed SVR: the default `SVR()` on unscaled grade/salary predicted ~$200k for
+  every grade. SVR now gets a scaled input and either a scaled or log target.
+- Replaced the train/test split (2-3 test rows) with leave-one-out, with nested
+  LOO for anything that gets tuned.
+- Added: log-linear baseline, log-target versions of every model, forward-chaining
+  extrapolation test, SVR sensitivity grid, jackknife+ prediction intervals.
+- Added `salarygrade` package, `experiments/run_experiments.py`, figures and
+  tables in `results/`, pytest suite and GitHub Actions.
 
-### Added
-- `SalaryRegressionEngine` — full OLS inference engine
-- Bootstrap confidence intervals (1,000 iterations, BCa)
-- Prediction intervals vs confidence intervals (separate methods)
-- 6-panel diagnostic dashboard (Shapiro-Wilk, DW, BP, Cook's D, Q-Q, Scale-Location)
-- 5-fold cross-validation (R², RMSE, MAE)
-- `salary_dataset.csv` — 500 rows, 10 features
-- 59 unit tests across 8 test classes (100% passing)
-- GitHub Actions CI: 3 OS × 4 Python versions
-- Interactive Streamlit salary predictor app
-- `pyproject.toml` packaging configuration
-- MIT License
+## 0.1.0 (2026-05)
 
-### Changed
-- Replaced single Excel file with full modular Python package
-- README completely rewritten to research-lab standard
-
----
-
-## [1.0.0] — 2024
-
-### Added
-- Initial Excel-based salary regression dataset
-- Basic README placeholder
+- Excel sheet with grade/salary data and SVR, decision tree, random forest
+  regression.
